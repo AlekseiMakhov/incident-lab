@@ -12,7 +12,7 @@ let base: string;
 let logs = "";
 
 beforeAll(async () => {
-  dir = await mkdtemp(join(tmpdir(), "incident-lab-search-"));
+  dir = await mkdtemp(join(tmpdir(), "incident-lab-search-client-"));
   child = spawn(process.execPath, ["src/server.ts"], {
     env: {
       ...process.env,
@@ -20,7 +20,7 @@ beforeAll(async () => {
       PORT: "0",
       HOST: "127.0.0.1",
       RELEASE: "test-sha",
-      RUN_ID: "search-test",
+      RUN_ID: "test-run",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -56,22 +56,21 @@ afterAll(async () => {
   if (dir) await rm(dir, { recursive: true, force: true });
 });
 
-describe("client search url", () => {
-  test("uses the q parameter expected by the server", () => {
+describe("search client", () => {
+  test("builds a search URL with the q parameter expected by the server", () => {
     const url = new URL(searchUrl("книга"), "http://localhost");
     expect(url.pathname).toBe("/api/search");
-    expect(url.searchParams.has("q")).toBe(true);
-    expect(url.searchParams.has("query")).toBe(false);
     expect(url.searchParams.get("q")).toBe("книга");
+    expect(url.searchParams.has("query")).toBe(false);
   });
 
-  test("encodes the term so it round-trips unchanged", () => {
-    const term = "Книга & A+B 100%";
-    const url = new URL(searchUrl(term), "http://localhost");
-    expect(url.searchParams.get("q")).toBe(term);
+  test("encodes special characters in the search term", () => {
+    const url = new URL(searchUrl("а&б = в?"), "http://localhost");
+    expect(url.searchParams.get("q")).toBe("а&б = в?");
+    expect(url.searchParams.size).toBe(1);
   });
 
-  test("request built by the client finds the product on the running server", async () => {
+  test("URL produced by the client finds the matching product on the running server", async () => {
     const response = await fetch(`${base}${searchUrl("книга")}`);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
@@ -79,13 +78,11 @@ describe("client search url", () => {
     });
   });
 
-  test("request built by the client with a different term returns matching products", async () => {
-    const response = await fetch(`${base}${searchUrl("КНИГА")}`);
+  test("client URL matches case-insensitively by part of the name", async () => {
+    const response = await fetch(`${base}${searchUrl("АРХИТЕК")}`);
     expect(response.status).toBe(200);
-    const body = await response.json();
-    expect(body.products.length).toBeGreaterThan(0);
-    for (const product of body.products) {
-      expect(product.name.toLowerCase()).toContain("книга");
-    }
+    expect(await response.json()).toMatchObject({
+      products: [{ id: 1, name: "Книга об архитектуре" }],
+    });
   });
 });
